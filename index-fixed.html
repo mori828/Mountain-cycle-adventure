@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#173b35">
+<title>Mountain Cycle Adventure</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#102b2a;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff}
+#game{display:block;width:100vw;height:100vh;touch-action:none}
+.hud{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;gap:8px;pointer-events:none;text-shadow:0 2px 4px #17312b}
+.panel{background:#102d2acc;border:1px solid #ffffff38;border-radius:14px;padding:8px 12px;backdrop-filter:blur(6px);font-weight:700;font-size:13px}
+#help{position:fixed;left:50%;top:12px;transform:translateX(-50%);max-width:46vw;text-align:center}
+.controls{position:fixed;left:0;right:0;bottom:16px;display:flex;justify-content:space-between;align-items:end;padding:0 16px;pointer-events:none}
+.group{display:flex;gap:10px;pointer-events:auto}
+.ctrl{width:68px;height:68px;border-radius:50%;border:2px solid #ffffff9c;background:#173b35c9;color:white;font-size:25px;font-weight:900;box-shadow:0 5px 0 #071b19;touch-action:none;user-select:none}
+.ctrl:active,.ctrl.down{transform:translateY(4px);box-shadow:0 1px 0 #071b19;background:#e0a84a;color:#172d27}
+.ctrl.small{width:58px;height:58px;font-size:18px}
+#overlay{position:fixed;inset:0;background:#071b19b8;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{width:min(440px,95vw);background:linear-gradient(145deg,#1b5146,#102e2d);border:1px solid #ffffff55;border-radius:24px;padding:26px;text-align:center;box-shadow:0 20px 70px #0008}
+.card h1{font-size:clamp(27px,6vw,42px);line-height:1.05;margin:0 0 10px}
+.card p{color:#e0eee8;line-height:1.5}
+#start{border:0;border-radius:999px;background:#f3b64f;color:#1b302a;font-size:18px;font-weight:900;padding:14px 28px;margin-top:8px}
+#restart{position:fixed;right:14px;top:70px;pointer-events:auto;border:1px solid #ffffff70;border-radius:10px;background:#173b35cc;color:white;padding:8px 11px;font-weight:700}
+@media(min-width:800px){.ctrl{width:74px;height:74px}.controls{padding:0 28px 8px}.panel{font-size:15px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="panel">⛰️ MOUNTAIN CYCLE ADVENTURE<br><span id="distance">Distance: 0 m</span></div>
+ <div class="panel" id="stats">⚡ 0 km/h &nbsp; ♥ 100%</div>
+</div>
+<div class="panel" id="help">Pedal → accelerate · ← brake · ↑ jump · keep your balance!</div>
+<button id="restart">↻ Restart</button>
+<div class="controls">
+ <div class="group"><button class="ctrl" data-key="left" aria-label="Brake">◀</button><button class="ctrl" data-key="right" aria-label="Pedal">▶</button></div>
+ <div class="group"><button class="ctrl small" data-key="leanL" aria-label="Lean back">↶</button><button class="ctrl" data-key="jump" aria-label="Jump">⬆</button><button class="ctrl small" data-key="leanR" aria-label="Lean forward">↷</button></div>
+</div>
+<div id="overlay"><div class="card"><div style="font-size:54px">🚵</div><h1>Mountain Cycle<br>Adventure</h1><p>Ride through the green highlands, climb steep trails, collect your courage and reach the summit!</p><p><b>Controls:</b> ▶ Pedal · ◀ Brake · ⬆ Jump · ↶ / ↷ Balance<br>Keyboard: Arrow keys or A/D/W</p><button id="start">START RIDE</button></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const overlay=document.getElementById('overlay'),start=document.getElementById('start');
+const distanceEl=document.getElementById('distance'),statsEl=document.getElementById('stats');
+let W=0,H=0,dpr=1,keys={},bike,cam=0,coins=[],particles=[],gameState='ready',last=0,elapsed=0;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function ground(x){return H*.72 - 58*Math.sin(x*.0021)-26*Math.sin(x*.0063+1.2)-Math.max(0,Math.sin(x*.0011))*40 + Math.sin(x*.013)*4}
+function reset(){bike={x:80,y:ground(80)-24,vx:0,vy:0,angle:0,angV:0,health:100,onGround:true,airTime:0};cam=0;coins=[];particles=[];for(let x=500;x<18000;x+=330+Math.random()*170)coins.push({x,y:ground(x)-75-Math.random()*50,taken:false});elapsed=0}
+reset();
+function keyName(k){return ({ArrowRight:'right',d:'right',ArrowLeft:'left',a:'left',ArrowUp:'jump',w:'jump',ArrowDown:'brake',s:'brake',q:'leanL',e:'leanR'})[k]||k}
+addEventListener('keydown',e=>{let k=keyName(e.key);keys[k]=true;if(['ArrowRight','ArrowLeft','ArrowUp','ArrowDown',' '].includes(e.key))e.preventDefault()});
+addEventListener('keyup',e=>keys[keyName(e.key)]=false);
+document.querySelectorAll('.ctrl').forEach(b=>{let k=b.dataset.key;const on=e=>{e.preventDefault();keys[k]=true;b.classList.add('down')},off=e=>{e.preventDefault();keys[k]=false;b.classList.remove('down')};b.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,off))});
+function startGame(){reset();gameState='play';overlay.style.display='none';last=performance.now()}
+start.onclick=startGame;document.getElementById('restart').onclick=()=>{startGame()};
+function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
+function drawBackground(){
+ let sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#79c9e8');sky.addColorStop(.65,'#d6eddb');sky.addColorStop(1,'#e9d9a6');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ circle(W*.82,H*.17,36,'#ffe6a0');
+ for(let layer=0;layer<3;layer++){ctx.beginPath();ctx.moveTo(0,H*.58+layer*36);for(let x=0;x<=W+20;x+=20){let wx=x+cam*(.12+layer*.13);let y=H*(.49+layer*.075)+Math.sin(wx*.003+layer)*28+Math.sin(wx*.008)*10;ctx.lineTo(x,y)}ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();ctx.fillStyle=['#83b8a1','#60977d','#42775f'][layer];ctx.fill()}
+ // distant trees
+ for(let i=0;i<Math.ceil(W/65)+2;i++){let x=((i*83-cam*.35)%(W+100)+W+100)%(W+100)-30;let y=H*.61+(i%4)*18;ctx.fillStyle='#285f4b';ctx.beginPath();ctx.moveTo(x,y-42);ctx.lineTo(x-19,y-5);ctx.lineTo(x-8,y-5);ctx.lineTo(x-25,y+12);ctx.lineTo(x+25,y+12);ctx.lineTo(x+8,y-5);ctx.lineTo(x+19,y-5);ctx.closePath();ctx.fill()}
+}
+function drawTrail(){
+ ctx.beginPath();ctx.moveTo(0,H);for(let sx=0;sx<=W+10;sx+=8){let wx=sx+cam;ctx.lineTo(sx,ground(wx))}ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle='#8a6845';ctx.fill();
+ ctx.beginPath();for(let sx=0;sx<=W+10;sx+=8){let wx=sx+cam;let y=ground(wx);if(sx===0)ctx.moveTo(sx,y);else ctx.lineTo(sx,y)}ctx.strokeStyle='#b7a071';ctx.lineWidth=8;ctx.stroke();
+ ctx.beginPath();for(let sx=0;sx<=W+10;sx+=8){let wx=sx+cam;let y=ground(wx)+16;if(sx===0)ctx.moveTo(sx,y);else ctx.lineTo(sx,y)}ctx.strokeStyle='#624b35';ctx.lineWidth=3;ctx.stroke();
+ for(let x=Math.floor(cam/120)*120;x<cam+W;x+=120){let sx=x-cam,y=ground(x);circle(sx,y+18,3,'#d9c49a')}
+}
+function drawCoin(c){let x=c.x-cam;if(x<-30||x>W+30||c.taken)return;circle(x,c.y,12,'#f4b942');circle(x,c.y,7,'#ffe58a');ctx.fillStyle='#9c6b20';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('$',x,c.y+5)}
+function drawBike(){
+ let sx=bike.x-cam,sy=bike.y;ctx.save();ctx.translate(sx,sy);ctx.rotate(bike.angle);
+ const r=19,ax=-30, bx=31, wy=0;
+ // wheels
+ for(let x of [ax,bx]){ctx.strokeStyle='#182d2d';ctx.lineWidth=5;ctx.beginPath();ctx.arc(x,wy,r,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#d5e0d9';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x-r,0);ctx.lineTo(x+r,0);ctx.moveTo(x,-r);ctx.lineTo(x,r);ctx.stroke();circle(x,0,3,'#dbe7df')}
+ // frame
+ ctx.lineWidth=4;ctx.lineCap='round';ctx.strokeStyle='#e65b42';ctx.beginPath();ctx.moveTo(ax,0);ctx.lineTo(-5,-22);ctx.lineTo(bx,0);ctx.lineTo(ax,0);ctx.moveTo(-5,-22);ctx.lineTo(8,0);ctx.lineTo(-5,-22);ctx.stroke();
+ ctx.strokeStyle='#283c3b';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(25,-24);ctx.lineTo(40,-24);ctx.moveTo(-13,-24);ctx.lineTo(-1,-24);ctx.stroke();
+ // rider
+ ctx.strokeStyle='#244e87';ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(-5,-27);ctx.lineTo(5,-49);ctx.lineTo(21,-29);ctx.stroke();
+ ctx.strokeStyle='#e9b18c';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(5,-48);ctx.lineTo(22,-31);ctx.moveTo(5,-48);ctx.lineTo(-8,-29);ctx.stroke();
+ ctx.strokeStyle='#253e36';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(5,-27);ctx.lineTo(14,-5);ctx.moveTo(5,-27);ctx.lineTo(-13,-7);ctx.stroke();
+ circle(5,-60,10,'#e9b18c');circle(5,-65,11,'#f3c84d');ctx.strokeStyle='#f3c84d';ctx.lineWidth=5;ctx.beginPath();ctx.arc(5,-61,12,Math.PI,Math.PI*2);ctx.stroke();
+ ctx.restore();
+}
+function update(dt){
+ if(gameState!=='play')return;elapsed+=dt;
+ let pedal=keys.right?1:0,brake=keys.left||keys.brake;
+ bike.vx+=pedal*250*dt;bike.vx-=brake?380*dt:0;
+ let slope=(ground(bike.x+8)-ground(bike.x-8))/16;
+ bike.vx-=slope*450*dt;bike.vx*=Math.pow(.985,dt*60);bike.vx=Math.max(-80,Math.min(430,bike.vx));
+ bike.x=Math.max(80,bike.x+bike.vx*dt);
+ if(keys.jump&&bike.onGround){bike.vy=-360;bike.onGround=false;bike.airTime=0;keys.jump=false}
+ if(!bike.onGround){bike.vy+=850*dt;bike.y+=bike.vy*dt;bike.airTime+=dt;bike.angV+=(keys.leanR?3.2:0)-(keys.leanL?3.2:0);bike.angV*=.99;bike.angle+=bike.angV*dt}
+ else{bike.y=ground(bike.x)-24;let target=Math.atan2(ground(bike.x+12)-ground(bike.x-12),24);bike.angle+=(target-bike.angle)*Math.min(1,dt*8);bike.angV=0}
+ if(bike.y>=ground(bike.x)-24){if(!bike.onGround&&Math.abs(bike.angle)>.95){bike.health-=25;particles.push({x:bike.x,y:bike.y-20,t:.7})}bike.y=ground(bike.x)-24;bike.vy=0;bike.onGround=true;bike.angle*=.6}
+ if(Math.abs(bike.angle)>1.65){bike.health-=18*dt}
+ bike.health=Math.max(0,bike.health);
+ for(let c of coins)if(!c.taken&&Math.hypot(c.x-bike.x,c.y-bike.y)<38)c.taken=true;
+ cam=Math.max(0,bike.x-W*.32);
+ if(bike.health<=0){gameState='crash';showEnd('Ouch! You took a tumble.','Try balancing in the air and ride again.')}
+ if(bike.x>17500){gameState='win';showEnd('Summit reached! 🏆','You conquered the mountain trail. Amazing ride!')}
+ distanceEl.textContent='Distance: '+Math.floor(bike.x/10)+' m';
+ statsEl.textContent='⚡ '+Math.round(bike.vx*.12)+' km/h   ♥ '+Math.round(bike.health)+'%   🪙 '+coins.filter(c=>c.taken).length;
+}
+function showEnd(title,sub){overlay.style.display='flex';overlay.querySelector('h1').innerHTML=title;overlay.querySelector('p').textContent=sub;start.textContent='RIDE AGAIN'}
+function draw(){
+ drawBackground();drawTrail();coins.forEach(drawCoin);drawBike();
+ // progress bar
+ ctx.fillStyle='#153d36aa';ctx.fillRect(W*.25, H-20,W*.5,7);ctx.fillStyle='#f3b64f';ctx.fillRect(W*.25,H-20,W*.5*Math.min(1,bike.x/17500),7);
+ ctx.fillStyle='#fff';ctx.font='11px system-ui';ctx.textAlign='center';ctx.fillText('SUMMIT',W*.75,H-25);
+}
+function loop(t){let dt=Math.min(.033,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
